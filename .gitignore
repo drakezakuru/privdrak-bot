@@ -1,0 +1,49 @@
+# === Секреты и личные данные (НИКОГДА не коммитить) ===
+.env
+.env.*
+!.env.example
+config.json
+config.toml
+*.session
+*.session-journal
+accounts/
+cookies/
+*.jsonl
+keys.txt
+*.key
+secrets*
+credentials*
+telegraph.json
+legal-backups/
+
+# === Данные рантайма ===
+data/
+logs/
+debug/
+*.log
+*.pid
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+seen.json
+usage.jsonl
+keys_state.json
+
+# === Python ===
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# === ОС / редакторы ===
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
