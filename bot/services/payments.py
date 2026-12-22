@@ -562,13 +562,21 @@ class PaymentService:
         username = None
         if user_row is not None and user_row["username"]:
             username = str(user_row["username"])
+        bot_username = str(getattr(self.config, "bot_username", "") or "").lstrip("@")
+        if bot_username:
+            return_url = f"https://t.me/{bot_username}"
+            success_url = f"{return_url}?start=paid_{order_id}"
+            cancel_url = return_url
+        else:
+            success_url = f"{self.config.public_base_url}/payment/success"
+            cancel_url = f"{self.config.public_base_url}/payment/fail"
         try:
             external_id, pay_url = await self.xrocket.create_invoice(
                 order_id=order_id,
                 amount_usd=usd,
                 description=self._invoice_desc(plan, lang),
-                success_url=f"{self.config.public_base_url}/payment/success",
-                cancel_url=f"{self.config.public_base_url}/payment/fail",
+                success_url=success_url,
+                cancel_url=cancel_url,
                 callback_url=self.config.xrocket_webhook_url,
                 user_id=user_id,
                 username=username,

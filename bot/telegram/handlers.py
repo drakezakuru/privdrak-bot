@@ -412,6 +412,36 @@ async def start(message: Message, state: FSMContext, services: Services) -> None
                 services.db, referrer_id=referrer_id, referred_id=user.id
             )
 
+    if payload.startswith("paid_"):
+        order_id_raw = payload[len("paid_"):]
+        lang = await _lang_for(services, user)
+        if order_id_raw.isdigit():
+            order = await repo.get_order_by_id(services.db, int(order_id_raw))
+            if order is not None and int(order["user_id"]) == user.id:
+                if str(order["status"]) != "paid":
+                    try:
+                        await services.payments.reconcile_pending_orders()
+                    except Exception:  # noqa: BLE001 - non-fatal, webhook may still arrive
+                        log.exception("pending order reconcile on return failed")
+                    order = await repo.get_order_by_id(services.db, int(order_id_raw))
+                if order is not None and str(order["status"]) == "paid":
+                    await ui.reply_ui(
+                        message,
+                        t(lang, "xrocket_paid_ok"),
+                        await _menu_for_user(services, user.id, lang),
+                        db=services.db,
+                    )
+                    return
+                await ui.reply_ui(
+                    message,
+                    t(lang, "xrocket_paid_wait"),
+                    await _menu_for_user(services, user.id, lang),
+                    db=services.db,
+                )
+                return
+        await _start_flow(message, services, user, "")
+        return
+
     await _start_flow(message, services, user, payload)
 
 
