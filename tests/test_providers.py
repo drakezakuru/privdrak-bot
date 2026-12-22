@@ -218,3 +218,79 @@ async def test_cryptobot_webhook_rejects_wrong_amount(db: Database) -> None:
             }
         )
     assert await repo.access_until(db, 42) == 0
+
+
+async def test_xrocket_signature_and_event_parsing() -> None:
+    from bot.providers import XRocketProvider
+
+    secret = "xrocket-webhook-secret-for-tests"
+    provider = XRocketProvider("synthetic-jwt", secret)
+    raw = b'{"type":"invoice","data":{}}'
+    import time
+
+    now = str(int(time.time() * 1000))
+    good = hmac.new(secret.encode(), now.encode() + b"." + raw, hashlib.sha256).hexdigest()
+    assert provider.verify_webhook(raw, f"v1\n{now}\n{good}")
+    assert provider.verify_webhook(raw, f"v1\n{now}\n{good.upper()}")
+    assert not provider.verify_webhook(raw, f"v1\n{now}\n{'0' * 64}")
+    assert not provider.verify_webhook(raw, f"v2\n{now}\n{good}")
+    old = str(int(time.time() * 1000) - 301_000)
+    old_sig = hmac.new(secret.encode(), old.encode() + b"." + raw, hashlib.sha256).hexdigest()
+    assert not provider.verify_webhook(raw, f"v1\n{old}\n{old_sig}")
+
+    event = {
+        "type": "invoice",
+        "data": {
+            "event": "invoice_status_changed",
+            "invoice": {
+                "id": "inv_1",
+                "status": "paid",
+                "clientInvoiceId": "105",
+                "priceAmount": "1.98",
+                "priceCurrency": "USDT",
+            },
+        },
+    }
+    parsed = XRocketProvider.parse_event(event)
+    assert parsed is not None
+    assert parsed.paid and parsed.invoice_id == "inv_1"
+    assert parsed.order_id == "105"
+    assert str(parsed.amount) == "1.98" and parsed.currency == "USDT"
+
+
+async def test_xrocket_create_invoice_payload() -> None:
+    from bot.providers import XRocketProvider
+
+    calls: list[tuple[str, dict, dict]] = []
+
+    async def fake_post(url, data, headers):
+        calls.append((url, data, headers))
+        return {
+            "id": "inv_777",
+            "links": {"telegramBotLink": "https://t.me/xRocket?start=inv_777"},
+        }
+
+    provider = XRocketProvider(
+        "synthetic-jwt", "secret", http_post=fake_post
+    )
+    external_id, url = await provider.create_invoice(
+        order_id=42,
+        amount_usd=Decimal("1.98"),
+        description="Access to the private channel",
+        success_url="https://bot.example/success",
+        cancel_url="https://bot.example/fail",
+        callback_url="https://bot.example/xrocket/webhook",
+        user_id=42,
+        username="buyer",
+    )
+    assert external_id == "inv_777"
+    assert url == "https://t.me/xRocket?start=inv_777"
+    endpoint, body, headers = calls[0]
+    assert endpoint == "https://pay.api.xrocket.exchange/api/v1/invoices"
+    assert headers["Authorization"] == "Bearer synthetic-jwt"
+    assert body["priceAmount"] == "1.98"
+    assert body["priceCurrency"] == "USDT"
+    assert body["clientInvoiceId"] == "42"
+    assert body["callback"]["callbackUrl"] == "https://bot.example/xrocket/webhook"
+    assert body["url"]["successUrl"] == "https://bot.example/success"
+    assert body["customer"] == {"id": "42"}

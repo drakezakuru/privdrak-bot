@@ -353,6 +353,7 @@ TEXTS["en"].update(
         "invoice_desc_key": "Item: {title}",
         "err_rate_missing": "{provider}: CRYPTOPAY_RUB_PER_USDT is not set",
         "err_currency_unsupported": "{provider}: only RUB or USD plans are supported",
+        "err_xrocket_amount": "{provider}: amount must be between $1 and $1000",
         "err_zero_amount": "{provider}: the amount is zero",
         "my_origin_bot": "via bot",
         "my_origin_external": "external subscription (Tribute/admin)",

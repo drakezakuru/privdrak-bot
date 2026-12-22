@@ -41,6 +41,7 @@ PROVIDER_ICONS = {
     "tribute_link": "💳",
     "cryptobot": "🤖",
     "lolz": "🔥",
+    "xrocket": "🚀",
     "stars": "⭐",
 }
 

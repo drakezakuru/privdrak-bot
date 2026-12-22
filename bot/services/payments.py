@@ -27,7 +27,7 @@ from ..domain import (
     parse_price_to_minor,
 )
 from ..i18n import plan_title, t, user_lang
-from ..providers import CryptoBotProvider, LolzProvider, ProviderError
+from ..providers import CryptoBotProvider, LolzProvider, ProviderError, XRocketProvider
 from ..tribute import TributeClient, TributeError
 from .access import AccessService
 from .notify import notify_admins
@@ -39,6 +39,7 @@ PROVIDER_TITLES = {
     "tribute_link": "Tribute (ссылка)",
     "cryptobot": "CryptoBot",
     "lolz": "Lolz",
+    "xrocket": "xRocket",
     "stars": "Telegram Stars",
 }
 
@@ -72,6 +73,7 @@ class PaymentService:
         tribute: TributeClient | None = None,
         cryptobot: CryptoBotProvider | None = None,
         lolz: LolzProvider | None = None,
+        xrocket: XRocketProvider | None = None,
     ) -> None:
         self.config = config
         self.db = db
@@ -80,6 +82,7 @@ class PaymentService:
         self.tribute = tribute
         self.cryptobot = cryptobot
         self.lolz = lolz
+        self.xrocket = xrocket
 
     # ── provider selection ────────────────────────────────────────────────
 
@@ -110,6 +113,12 @@ class PaymentService:
             try:
                 self._lolz_charge(plan)
                 available.append("lolz")
+            except ProviderError:
+                pass
+        if self.xrocket is not None:
+            try:
+                self._xrocket_charge(plan)
+                available.append("xrocket")
             except ProviderError:
                 pass
         if getattr(self.config, "stars_enabled", False):
@@ -250,6 +259,8 @@ class PaymentService:
             return self._cryptobot_charge(plan, price)
         if provider == "lolz":
             return self._lolz_charge(plan, price)
+        if provider == "xrocket":
+            return self._xrocket_charge(plan, price)
         if provider == "stars":
             stars, _ = self._stars_charge(plan, price)
             return Decimal(stars), "XTR"
@@ -287,6 +298,25 @@ class PaymentService:
         if amount <= 0:
             raise ProviderError(t(lang, "err_zero_amount", provider="Lolz"))
         return amount, currency
+
+    def _xrocket_charge(
+        self, plan: Any, price_minor: int | None = None, lang: str = "ru"
+    ) -> tuple[Decimal, str]:
+        """xRocket Pay invoices are issued in USD/USDT (1:1, provider fee on top)."""
+        currency = str(plan["currency"]).upper()
+        amount = Decimal(price_minor if price_minor is not None else int(plan["price"])) / 100
+        if currency == "USD":
+            usd = amount
+        elif currency == "RUB":
+            rate = self.config.cryptopay_rub_per_usdt
+            if not rate:
+                raise ProviderError(t(lang, "err_rate_missing", provider="xRocket"))
+            usd = (amount / Decimal(str(rate))).quantize(Decimal("0.01"))
+        else:
+            raise ProviderError(t(lang, "err_currency_unsupported", provider="xRocket"))
+        if usd < 1 or usd > 1000:
+            raise ProviderError(t(lang, "err_xrocket_amount", provider="xRocket"))
+        return usd.quantize(Decimal("0.01")), "USDT"
 
     def _apply_stars_markup(self, stars: int) -> int:
         """Stars are priced above the cash price (STARS_MARKUP_PERCENT, default 25%)."""
@@ -371,6 +401,8 @@ class PaymentService:
                 return await self._checkout_cryptobot(order_id, plan, amount, lang)
             if provider == "lolz":
                 return await self._checkout_lolz(order_id, plan, amount, lang)
+            if provider == "xrocket":
+                return await self._checkout_xrocket(order_id, user_id, plan, amount, lang)
             if provider == "stars":
                 return await self._checkout_stars(order_id, plan, amount, lang)
             raise CheckoutError(f"Unknown provider {provider}")
@@ -519,6 +551,40 @@ class PaymentService:
         return Checkout(
             order_id, "lolz", external_id, pay_url, f"{charge:.2f}", currency
         )
+
+    async def _checkout_xrocket(
+        self, order_id: int, user_id: int, plan: Any, price_minor: int, lang: str
+    ) -> Checkout:
+        if self.xrocket is None:
+            raise CheckoutError(t(lang, "checkout_err_not_configured", provider="xRocket"))
+        usd, asset = self._xrocket_charge(plan, price_minor, lang)
+        user_row = await repo.get_user(self.db, user_id)
+        username = None
+        if user_row is not None and user_row["username"]:
+            username = str(user_row["username"])
+        try:
+            external_id, pay_url = await self.xrocket.create_invoice(
+                order_id=order_id,
+                amount_usd=usd,
+                description=self._invoice_desc(plan, lang),
+                success_url=f"{self.config.public_base_url}/payment/success",
+                cancel_url=f"{self.config.public_base_url}/payment/fail",
+                callback_url=self.config.xrocket_webhook_url,
+                user_id=user_id,
+                username=username,
+            )
+        except ProviderError as exc:
+            raise CheckoutError(str(exc)) from exc
+        await repo.set_order_external(
+            self.db,
+            order_id=order_id,
+            provider="xrocket",
+            external_id=external_id,
+            payment_url=pay_url,
+            charge_amount=f"{usd:.2f}",
+            charge_currency=asset,
+        )
+        return Checkout(order_id, "xrocket", external_id, pay_url, f"{usd:.2f}", asset)
 
     async def _checkout_stars(
         self, order_id: int, plan: Any, price_minor: int, lang: str
@@ -856,6 +922,46 @@ class PaymentService:
         await repo.claim_event(
             self.db,
             provider="cryptobot",
+            event_id=f"{event.invoice_id}:paid",
+            event_type="invoice_paid",
+        )
+
+    async def handle_xrocket_event(self, body: Any) -> None:
+        event = XRocketProvider.parse_event(body)
+        if event is None:
+            raise ValueError("invalid xRocket payload")
+        if not event.invoice_id:
+            # Unrelated event type/view: acknowledge to stop retries.
+            return
+        order = await repo.get_order_by_external(
+            self.db, provider="xrocket", external_id=event.invoice_id
+        )
+        if order is None:
+            # Acknowledge unknown invoices so xRocket does not pause webhook delivery.
+            log.warning("xrocket webhook: unknown invoice %s", event.invoice_id)
+            return
+        if not event.paid:
+            log.info(
+                "xrocket invoice %s is not paid (terminal=%s)", event.invoice_id, event.terminal
+            )
+            return
+        self._verify_order(
+            order,
+            provider="xrocket",
+            order_id=event.order_id,
+            amount=event.amount,
+            currency=event.currency,
+        )
+        await self._grant_order(
+            order,
+            source="xrocket",
+            payment_key=f"invoice:{event.invoice_id}",
+            amount=f"{event.amount:.2f}",
+            currency=event.currency or str(order["charge_currency"] or "USDT"),
+        )
+        await repo.claim_event(
+            self.db,
+            provider="xrocket",
             event_id=f"{event.invoice_id}:paid",
             event_type="invoice_paid",
         )
@@ -1347,6 +1453,28 @@ class PaymentService:
                     if invoice is not None and invoice.get("status") == "paid":
                         paid_now += 1
                         await self.handle_cryptobot_event({"payload": invoice})
+                    continue
+
+                if (
+                    provider == "xrocket"
+                    and self.xrocket is not None
+                    and order["external_id"]
+                ):
+                    invoice = await self.xrocket.get_invoice(str(order["external_id"]))
+                    if invoice is not None and str(invoice.get("status") or "").lower() in {
+                        "paid",
+                        "completed",
+                    }:
+                        paid_now += 1
+                        await self.handle_xrocket_event(
+                            {
+                                "type": "invoice",
+                                "data": {
+                                    "event": "invoice_status_changed",
+                                    "invoice": invoice,
+                                },
+                            }
+                        )
                     continue
 
                 # Lolz does not expose an invoice lookup in the ported adapter.

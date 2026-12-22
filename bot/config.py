@@ -116,6 +116,9 @@ class Config:
     lolz_merchant_id: str
     lolz_merchant_secret: str
     lolz_api_url: str
+    xrocket_token: str
+    xrocket_webhook_secret: str
+    xrocket_api_url: str
     stars_enabled: bool
     stars_per_usd: float
     stars_markup_percent: int
@@ -212,6 +215,11 @@ class Config:
             lolz_merchant_id=_text("LOLZ_MERCHANT_ID"),
             lolz_merchant_secret=_text("LOLZ_MERCHANT_SECRET"),
             lolz_api_url=_text("LOLZ_API_URL", "https://api.lzt.market").rstrip("/"),
+            xrocket_token=_text("XROCKET_TOKEN") or _text("XROCKET_JWT"),
+            xrocket_webhook_secret=_text("XROCKET_WEBHOOK_SECRET"),
+            xrocket_api_url=_text(
+                "XROCKET_API_URL", "https://pay.api.xrocket.exchange"
+            ).rstrip("/"),
             stars_enabled=_bool("STARS_ENABLED", False),
             stars_per_usd=_float_default("STARS_PER_USD", 80.0),
             stars_markup_percent=_int("STARS_MARKUP_PERCENT", 25),
@@ -294,7 +302,7 @@ class Config:
         if not config.enabled_providers:
             raise ConfigError(
                 "At least one payment provider is required: TRIBUTE_API_KEY, "
-                "CRYPTOPAY_TOKEN or the LOLZ_* pair"
+                "CRYPTOPAY_TOKEN, the LOLZ_* pair or XROCKET_*"
             )
         if (
             len(config.tg_webhook_secret) < 16
@@ -326,6 +334,10 @@ class Config:
         return bool(self.lolz_token and self.lolz_merchant_id and self.lolz_merchant_secret)
 
     @property
+    def xrocket_enabled(self) -> bool:
+        return bool(self.xrocket_token and self.xrocket_webhook_secret)
+
+    @property
     def bitget_enabled(self) -> bool:
         return bool(
             self.bitget_api_key
@@ -344,6 +356,8 @@ class Config:
             providers.append("cryptobot")
         if self.lolz_enabled:
             providers.append("lolz")
+        if self.xrocket_enabled:
+            providers.append("xrocket")
         if self.stars_enabled:
             providers.append("stars")
         return tuple(providers)
@@ -363,6 +377,10 @@ class Config:
     @property
     def lolz_webhook_url(self) -> str:
         return f"{self.public_base_url}/lolz/webhook"
+
+    @property
+    def xrocket_webhook_url(self) -> str:
+        return f"{self.public_base_url}/xrocket/webhook"
 
     @property
     def grace_seconds(self) -> int:

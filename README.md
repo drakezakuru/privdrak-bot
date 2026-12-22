@@ -12,7 +12,7 @@ CryptoBot, Lolz, Telegram Stars) используются только как к
 
 - продаёт подписку на 30 / 90 / 365 дней и любые другие тарифы из БД;
 - принимает оплату через **Tribute Shop API**, **CryptoBot**, **Lolz / LZT Market**,
-  **Telegram Stars** и опционально **Bitget** (автопроверка крипто-депозитов);
+  **xRocket Pay**, **Telegram Stars** и опционально **Bitget** (автопроверка крипто-депозитов);
 - на кнопках оплаты сразу показывает цену в валюте провайдера и помечает тарифы
   `🔥 оптимальный` / `💎 выгоднее всего`;
 - **реферальная программа**: `/ref`, ссылка `?start=ref<id>`, бонус днями за оплатившего;
@@ -93,6 +93,7 @@ docker compose run --rm bot uv run python -m bot.seed
 - `POST /tribute/webhook` — Tribute;
 - `POST /cryptobot/webhook` — CryptoBot;
 - `POST /lolz/webhook` — Lolz;
+- `POST /xrocket/webhook` — xRocket Pay (`Signature-Version`, `Signature-Timestamp`, `Signature`);
 - `GET /payment/success` и `/payment/fail` — возврат после оплаты;
 - `GET /health` — healthcheck.
 
@@ -117,6 +118,7 @@ bot.example.com {
 | `PUBLIC_BASE_URL` | да | публичный HTTPS-адрес сервиса без `/` |
 | `TG_WEBHOOK_SECRET` | да | секрет вебхука Telegram, `openssl rand -hex 32` |
 | `TRIBUTE_API_KEY` / `TRIBUTE_SHOP_ID` | нет* | Tribute Shop API |
+| `XROCKET_TOKEN` / `XROCKET_WEBHOOK_SECRET` | нет* | xRocket Pay API (Bearer JWT) и секрет вебхука |
 | `TRIBUTE_SUBSCRIPTION_URL` | нет | публичная Tribute-подписка как отдельный способ оплаты |
 | `CRYPTOPAY_TOKEN` | нет* | Crypto Pay / CryptoBot |
 | `CRYPTOPAY_RUB_PER_USDT` | нет | курс RUB/USDT для рублёвых тарифов |
@@ -132,7 +134,7 @@ bot.example.com {
 | `REVENUE_CHANNEL` / `REVENUE_TRIBUTE_RUB` / `REVENUE_MEMBERS` | нет | ежедневный пост дохода; пустой канал — выключено |
 | `GRACE_HOURS`, `INVITE_TTL_HOURS`, `REMINDER_DAYS`, `RECONCILE_MINUTES` | нет | политика доступа и напоминаний |
 
-\* Нужен хотя бы один платёжный провайдер.
+\* Нужен хотя бы один платёжный провайдер (Tribute, CryptoBot, Lolz, xRocket или Stars).
 
 ### Быстрый старт с платежами
 
@@ -146,7 +148,8 @@ bot.example.com {
 3. **Lolz:** получи invoice-scope токен и merchant-данные; callback
    `https://bot.example.com/lolz/webhook`; `LOLZ_MERCHANT_SECRET` — значение
    заголовка `x-secret-key`, не HMAC.
-4. **Telegram Stars:** `STARS_ENABLED=true`; для тарифов без `stars_amount`
+4. **xRocket Pay:** `XROCKET_TOKEN` (Bearer JWT из кабинета xRocket) и `XROCKET_WEBHOOK_SECRET`; webhook `https://bot.example.com/xrocket/webhook`. Инвойсы в USD/USDT, лимит $1–$1000.
+5. **Telegram Stars:** `STARS_ENABLED=true`; для тарифов без `stars_amount`
    работает `STARS_PER_USD` (80 ⭐ за $1) и `STARS_MARKUP_PERCENT`.
 
 ### Канал

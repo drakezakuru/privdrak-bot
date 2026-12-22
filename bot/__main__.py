@@ -10,7 +10,7 @@ from aiohttp import web
 
 from .config import Config
 from .db import Database
-from .providers import BitgetClient, CryptoBotProvider, LolzProvider
+from .providers import BitgetClient, CryptoBotProvider, LolzProvider, XRocketProvider
 from .services.access import AccessService
 from .services.container import Services
 from .services.crypto import CryptoDepositService
@@ -63,6 +63,15 @@ def main() -> None:
         if config.lolz_enabled
         else None
     )
+    xrocket = (
+        XRocketProvider(
+            config.xrocket_token,
+            config.xrocket_webhook_secret,
+            api_url=config.xrocket_api_url,
+        )
+        if config.xrocket_enabled
+        else None
+    )
     access = AccessService(config=config, db=db, bot=bot)
     bitget = (
         BitgetClient(
@@ -81,6 +90,7 @@ def main() -> None:
         tribute=tribute,
         cryptobot=cryptobot,
         lolz=lolz,
+        xrocket=xrocket,
     )
     crypto = (
         CryptoDepositService(
@@ -116,6 +126,7 @@ def main() -> None:
         tribute=tribute,
         cryptobot=cryptobot,
         lolz=lolz,
+        xrocket=xrocket,
         bitget=bitget,
         crypto=crypto,
         access=access,

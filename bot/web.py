@@ -141,6 +141,34 @@ def create_app(services: Services, dispatcher: Dispatcher) -> web.Application:
 
         return web.json_response({"ok": True})
 
+    async def _xrocket_provider_webhook(
+        request: web.Request, services_obj: Services, signature: str
+    ) -> web.Response:
+        body = await request.read()
+        if len(body) > MAX_WEBHOOK_BYTES:
+            return web.json_response({"ok": False, "error": "payload too large"}, status=413)
+        provider = getattr(services_obj.payments, "xrocket", None)
+        if provider is None:
+            return web.json_response({"ok": False, "error": "provider disabled"}, status=404)
+        if not provider.verify_webhook(body, signature):
+            log.warning("xrocket webhook: invalid signature from %s", request.remote)
+            return web.json_response({"ok": False, "error": "invalid signature"}, status=403)
+        try:
+            payload = json.loads(body)
+        except ValueError:
+            return web.json_response({"ok": False, "error": "invalid json"}, status=400)
+        try:
+            await services_obj.payments.handle_xrocket_event(payload)
+        except ValueError as exc:
+            return web.json_response({"ok": False, "error": str(exc)}, status=400)
+        except WebhookRejected as exc:
+            log.warning("xrocket webhook rejected: %s", exc)
+            return web.json_response({"ok": False, "error": "rejected"}, status=403)
+        except Exception:  # noqa: BLE001 - return 500 so xRocket retries
+            log.exception("xrocket webhook processing failed")
+            return web.json_response({"ok": False, "error": "processing failed"}, status=500)
+        return web.json_response({"ok": True})
+
     async def cryptobot_webhook(request: web.Request) -> web.Response:
         return await _provider_webhook(
             request,
@@ -156,6 +184,18 @@ def create_app(services: Services, dispatcher: Dispatcher) -> web.Application:
             services.payments.handle_lolz_event,
             "x-secret-key",
         )
+
+    async def xrocket_webhook(request: web.Request) -> web.Response:
+        # xRocket Pay signature is spread across three headers:
+        # Signature-Version, Signature-Timestamp and Signature.
+        signature = "\n".join(
+            (
+                request.headers.get("Signature-Version", ""),
+                request.headers.get("Signature-Timestamp", ""),
+                request.headers.get("Signature", ""),
+            )
+        )
+        return await _xrocket_provider_webhook(request, services, signature)
 
     async def payment_success(_: web.Request) -> web.Response:
         return web.Response(
@@ -190,6 +230,8 @@ def create_app(services: Services, dispatcher: Dispatcher) -> web.Application:
         app.router.add_post("/cryptobot/webhook", cryptobot_webhook)
     if config.lolz_enabled:
         app.router.add_post("/lolz/webhook", lolz_webhook)
+    if getattr(config, "xrocket_enabled", False):
+        app.router.add_post("/xrocket/webhook", xrocket_webhook)
 
     tg_handler = SimpleRequestHandler(
         dispatcher=dispatcher,

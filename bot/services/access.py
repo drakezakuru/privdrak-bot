@@ -41,6 +41,7 @@ _PROVIDER_LABELS = {
     "tribute_link": "Tribute (ссылка)",
     "cryptobot": "CryptoBot",
     "lolz": "Lolz",
+    "xrocket": "xRocket",
     "stars": "Telegram Stars",
     "manual": "ручная выдача",
 }

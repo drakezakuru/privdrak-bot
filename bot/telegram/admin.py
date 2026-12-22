@@ -1081,6 +1081,12 @@ def _providers_text(services: Services) -> str:
         lines.append(
             "⛔ <b>Lolz</b> — нет LOLZ_TOKEN / LOLZ_MERCHANT_ID / LOLZ_MERCHANT_SECRET"
         )
+    if services.xrocket is not None:
+        lines.append(
+            f"✅ <b>xRocket</b>\n   webhook: <code>{services.config.xrocket_webhook_url}</code>"
+        )
+    else:
+        lines.append("⛔ <b>xRocket</b> — нет XROCKET_TOKEN / XROCKET_WEBHOOK_SECRET")
     return "\n".join(lines)
 
 

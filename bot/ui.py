@@ -344,6 +344,7 @@ def _has_purchase_button(markup: InlineKeyboardMarkup) -> bool:
         "tribute",
         "crypto",
         "lolz",
+        "xrocket",
         "stars",
         "⭐",
         "buy",
@@ -352,7 +353,7 @@ def _has_purchase_button(markup: InlineKeyboardMarkup) -> bool:
         "checkout",
         "subscribe",
     )
-    purchase_hosts = ("tribute.tg", "pay.crypt.bot", "lzt.market")
+    purchase_hosts = ("tribute.tg", "pay.crypt.bot", "lzt.market", "xrocket")
     for row in markup.inline_keyboard:
         for button in row:
             text = (button.text or "").lower()
